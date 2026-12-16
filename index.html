@@ -565,9 +565,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   body:not(.ready) .gift-hint{white-space:normal;justify-content:center;width:92vw;font-size:14px;letter-spacing:.065em}
   body:not(.ready) .gift-hint::before,body:not(.ready) .gift-hint::after{width:24px}
   .mode-focus #now{display:none}
-  .mode-focus .tools{opacity:0;visibility:hidden}
-  .mode-focus .brand{opacity:0}
-  .mode-focus .lighting{opacity:0;visibility:hidden}
+  body.reveal.mode-focus :is(.tools,.brand,.lighting){opacity:0;visibility:hidden;pointer-events:none;transition:none}
+  .mode-focus .player {transition:none}
   #btnReplay svg{color:var(--gold)}
   @media (max-aspect-ratio:11/10) {
     .greet{top:10.4%;left:0;width:100%}
@@ -3770,20 +3769,33 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   const localMusic = document.getElementById('localMusic');
   const trackType = document.getElementById('trackType');
   const hint = document.querySelector('.gift-hint');
-  const player = document.querySelector('.player');
-  let songWanted=false, playable=false, audioFailed=false, sessionKey;
+  let songWanted=false, playable=false, audioFailed=false, sessionKey, artist='', priming=false;
   function refreshMusic() {
     const text = songWanted ? '暂停音乐' : (audioFailed?'重试音乐':'播放音乐');
     btnMusic.setAttribute('aria-pressed',String(songWanted));
     btnMusic.setAttribute('aria-label',text);
     btnMusic.title=text;
-    trackType.textContent = audioFailed ? '点击重试' : (songWanted && !playable ? '音乐加载中…' : '曹杨');
+    trackType.textContent = audioFailed ? '点击重试' : (songWanted && !playable ? '音乐加载中…' : artist);
+  }
+  // On mobile browsers without MP3 streaming support, activate the same
+  // audio element during the tap, while the encrypted music is loading.
+  function primeOnTap() {
+    const wave=new Uint8Array(8044);
+    const view=new DataView(wave.buffer);
+    const tag=(off,text)=>wave.set(new TextEncoder().encode(text),off);
+    tag(0,'RIFF');view.setUint32(4,8036,true);tag(8,'WAVEfmt ');
+    view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+    view.setUint32(24,8000,true);view.setUint32(28,8000,true);
+    view.setUint16(32,1,true);view.setUint16(34,8,true);
+    tag(36,'data');view.setUint32(40,8000,true);wave.fill(128,44);
+    priming=true;
+    localMusic.src=URL.createObjectURL(new Blob([wave],{type:'audio/wav'}));
   }
   function setPlaying(on) {
     songWanted=on;
     refreshMusic();
     if (!on) { localMusic.pause(); return; }
-    if (!localMusic.hasAttribute('src')) return;
+    if (!localMusic.hasAttribute('src')) primeOnTap();
     localMusic.play().catch(e=>{
       if (e.name==='AbortError') return;
       songWanted=false;
@@ -3791,7 +3803,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       if (!gift.active) showToast('轻点播放键，继续听歌');
     });
   }
-  localMusic.addEventListener('playing',()=>{playable=true; songWanted=true;refreshMusic()});
+  localMusic.addEventListener('playing',()=>{playable=!priming; songWanted=true;refreshMusic()});
   localMusic.addEventListener('waiting',()=>{playable=false;refreshMusic()});
   localMusic.addEventListener('pause',()=>{if(!localMusic.ended&&playable){songWanted=false;refreshMusic()}});
   btnMusic.addEventListener('click',()=>{
@@ -3799,6 +3811,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     setPlaying(!songWanted);
   });
   function bindMusic(source) {
+    priming=false;
     const old=localMusic.src;
     localMusic.src=URL.createObjectURL(source);
     if(old.startsWith('blob:')) URL.revokeObjectURL(old);
@@ -3903,6 +3916,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       } catch(_){}
     }
     document.body.dataset.recipient=meta.to;
+    artist=meta.artist;
+    refreshMusic();
     document.title='圣诞快乐，'+meta.to;
     document.querySelector('.wish').textContent=meta.to+'，愿你岁岁平安';
     document.getElementById('trackTitle').textContent=meta.track;
